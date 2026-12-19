@@ -102,8 +102,35 @@ fn test_debug_locations2() {
     );
     assert_eq!(result.debug_locations[1].0, 23);
     assert_eq!(result.debug_locations[1].1, ProgPoint::after(i(2)));
-    assert_eq!(result.debug_locations[1].2, ProgPoint::after(i(4)));
+    // The label ends before inst 3, though the vreg lives on.
+    assert_eq!(result.debug_locations[1].2, ProgPoint::before(i(3)));
     assert!(matches!(result.debug_locations[1].3.as_stack(), Some(_)));
+}
+
+#[test]
+fn test_debug_locations_of_an_undefined_vreg() {
+    let mach_env = mach_env(2);
+    let mut options = RegallocOptions::default();
+    options.validate_ssa = true;
+    options.algorithm = Algorithm::Fastalloc;
+    let mut f = RealFunction::new(vec![BlockBuildInfo {
+        insts: vec![
+            /* 0. */ vec![op(Def, 0, FixedReg(p(0)))],
+            /* 1. */ vec![op(Use, 0, FixedReg(p(0)))],
+        ],
+    }]);
+    // A value the client lowered to no vreg at all still carries its label.
+    f.debug_value_labels = vec![(v(0), i(0), i(2), 10), (VReg::invalid(), i(0), i(2), 11)];
+    let result = run(&f, &mach_env, &options).unwrap();
+    assert_eq!(
+        result.debug_locations,
+        vec![(
+            10,
+            ProgPoint::after(i(0)),
+            ProgPoint::after(i(1)),
+            alloc(p(0))
+        )]
+    );
 }
 
 impl RealFunction {

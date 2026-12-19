@@ -1544,10 +1544,21 @@ impl<'a, F: Function> Env<'a, F> {
     fn build_debug_info(&mut self) {
         trace!("Building debug location info");
         for &(vreg, start, end, label) in self.func.debug_value_labels() {
-            let (point_start, point_end, alloc) = self.vreg_to_live_inst_range[vreg.vreg()];
-            if point_start.inst() <= start && end <= point_end.inst().next() {
-                self.debug_locations
-                    .push((label, point_start, point_end, alloc));
+            // A label may name a vreg that was never defined, which has no range.
+            let Some(&(point_start, point_end, alloc)) =
+                self.vreg_to_live_inst_range.get(vreg.vreg())
+            else {
+                continue;
+            };
+            if alloc.is_none() {
+                continue;
+            }
+            // The vreg is reported in one place over its whole range, so a label is
+            // there wherever the two ranges overlap, not only when one holds the other.
+            let from = point_start.max(ProgPoint::before(start));
+            let to = point_end.min(ProgPoint::before(end));
+            if from < to {
+                self.debug_locations.push((label, from, to, alloc));
             }
         }
         self.debug_locations.sort_by_key(|loc| loc.0);
